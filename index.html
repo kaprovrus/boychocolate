@@ -1,49 +1,416 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Video Auto Play</title>
-
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Flow — мобильный видеоплеер</title>
 <style>
   * {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent; /* убирает серый фон при тапе */
   }
 
   body {
-    background: black;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    height: 100vh;
-  }
-
-  .video-container {
-    width: 100%;
-    height: 100vh;
-  }
-
-  video {
+    background: #000;
+    overflow: hidden;
+    position: fixed;
     width: 100%;
     height: 100%;
-    object-fit: cover; /* заполняет экран как TikTok */
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  /* главный контейнер — полный экран */
+  .video-wrapper {
+    position: relative;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh; /* динамическая высота для мобильных */
+    background: #000;
+    overflow: hidden;
+  }
+
+  /* видео — object-fit cover как в соцсетях */
+  video {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    will-change: transform; /* оптимизация производительности */
+  }
+
+  /* градиентный оверлей снизу */
+  .ui-overlay {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: linear-gradient(to top, rgba(0,0,0,0.7) 0%, rgba(0,0,0,0.3) 50%, transparent 100%);
+    padding: clamp(20px, 5vh, 40px) 20px 30px 20px;
+    z-index: 10;
+    pointer-events: none; /* чтобы клики проходили сквозь градиент */
+  }
+
+  /* кнопка звука — крупная, удобная для пальца */
+  .sound-btn {
+    pointer-events: auto;
+    background: rgba(30, 30, 40, 0.85);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-radius: 100px;
+    padding: 12px 24px;
+    min-height: 52px;
+    min-width: 180px;
+    border: 0.5px solid rgba(255,255,255,0.2);
+    font-size: 16px;
+    font-weight: 600;
+    color: white;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.2, 0.9, 0.4, 1.1);
+    box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+    font-family: inherit;
+    letter-spacing: 0.3px;
+  }
+
+  /* эффект нажатия для тактильности */
+  .sound-btn:active {
+    transform: scale(0.96);
+    background: rgba(50, 50, 65, 0.95);
+  }
+
+  .btn-icon {
+    font-size: 22px;
+    filter: drop-shadow(0 1px 2px rgba(0,0,0,0.3));
+  }
+
+  /* брендинг / атмосфера */
+  .video-caption {
+    position: absolute;
+    top: clamp(12px, 4vh, 20px);
+    left: 16px;
+    z-index: 10;
+    background: rgba(0,0,0,0.45);
+    backdrop-filter: blur(12px);
+    border-radius: 40px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 500;
+    color: rgba(255,255,255,0.9);
+    letter-spacing: 0.5px;
+    pointer-events: none;
+    border: 0.5px solid rgba(255,255,255,0.15);
+  }
+
+  /* подсказка — адаптивная, исчезает */
+  .hint-tip {
+    position: absolute;
+    bottom: 100px;
+    right: 16px;
+    background: rgba(0,0,0,0.6);
+    backdrop-filter: blur(8px);
+    border-radius: 30px;
+    padding: 8px 14px;
+    font-size: 11px;
+    color: #eee;
+    z-index: 10;
+    pointer-events: none;
+    transition: opacity 0.5s ease;
+    white-space: nowrap;
+    font-weight: 500;
+  }
+
+  /* прогресс-бар сверху тонкий */
+  .progress-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 3px;
+    background: rgba(255,255,255,0.25);
+    z-index: 15;
+    pointer-events: none;
+  }
+
+  .progress-fill {
+    width: 0%;
+    height: 100%;
+    background: linear-gradient(90deg, #ff4b6e, #ff9f4a);
+    transition: width 0.1s linear;
+  }
+
+  /* прелоадер */
+  .loader {
+    position: absolute;
+    inset: 0;
+    background: #000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 20;
+    transition: opacity 0.4s ease;
+    pointer-events: none;
+  }
+
+  .spinner {
+    width: 44px;
+    height: 44px;
+    border: 3px solid rgba(255,255,255,0.2);
+    border-top: 3px solid #ff4b6e;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+  }
+
+  /* мобильные оптимизации */
+  @media (max-width: 480px) {
+    .sound-btn {
+      padding: 10px 20px;
+      min-width: 160px;
+      font-size: 14px;
+    }
+    .btn-icon {
+      font-size: 20px;
+    }
+    .hint-tip {
+      bottom: 85px;
+      font-size: 10px;
+      padding: 6px 12px;
+    }
+  }
+
+  /* для очень широких экранов (планшеты) — сохраняем пропорции */
+  @media (min-width: 768px) {
+    .sound-btn {
+      padding: 14px 28px;
+      font-size: 18px;
+    }
+  }
+
+  /* анимация загрузки видео */
+  @keyframes fadeSlide {
+    from { opacity: 0; transform: scale(1.02); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  
+  video.loaded {
+    animation: fadeSlide 0.4s ease-out;
   }
 </style>
 </head>
-
 <body>
 
-<div class="video-container">
-  <video autoplay muted playsinline controls id="video">
-  <source src="video.mp4" type="video/mp4">
-</video>
+<div class="video-wrapper">
+  <div class="loader" id="loader">
+    <div class="spinner"></div>
+  </div>
 
-<button onclick="document.getElementById('video').muted = false">
-  Включить звук 🔊
-</button>
+  <video id="heroVideo" autoplay muted playsinline loop disablePictureInPicture preload="auto">
+    <source src="video.mp4" type="video/mp4">
+    Ваш браузер не поддерживает видео
+  </video>
+
+  <div class="ui-overlay">
+    <button class="sound-btn" id="soundToggle">
+      <span class="btn-icon" id="soundIcon">🔇</span>
+      <span id="soundLabel">Включить звук</span>
+    </button>
+  </div>
+
+  <div class="video-caption">
+    ✦ MOBILE FLOW ✦
+  </div>
+
+  <div class="hint-tip" id="hint">
+    🎵 нажми на кнопку
+  </div>
+
+  <div class="progress-bar">
+    <div class="progress-fill" id="progressFill"></div>
+  </div>
 </div>
 
+<script>
+  (function() {
+    // элементы
+    const video = document.getElementById('heroVideo');
+    const soundBtn = document.getElementById('soundToggle');
+    const soundIcon = document.getElementById('soundIcon');
+    const soundLabel = document.getElementById('soundLabel');
+    const loader = document.getElementById('loader');
+    const progressFill = document.getElementById('progressFill');
+    const hint = document.getElementById('hint');
+    
+    let isMuted = true;
+    let progressInterval = null;
+    
+    // обновление UI кнопки
+    function updateButtonUI() {
+      if (isMuted) {
+        soundIcon.textContent = '🔇';
+        soundLabel.textContent = 'Включить звук';
+      } else {
+        soundIcon.textContent = '🔊';
+        soundLabel.textContent = 'Звук вкл';
+      }
+    }
+    
+    // переключение звука
+    function toggleSound() {
+      if (isMuted) {
+        video.muted = false;
+        isMuted = false;
+        updateButtonUI();
+        
+        // вибрация на мобильных (если поддерживается)
+        if (window.navigator && window.navigator.vibrate) {
+          window.navigator.vibrate(15);
+        }
+        
+        // анимация нажатия
+        soundBtn.style.transform = 'scale(0.97)';
+        setTimeout(() => { if(soundBtn) soundBtn.style.transform = ''; }, 120);
+        
+        // скрываем подсказку при первом включении
+        if (hint && hint.style.opacity !== '0') {
+          hint.style.opacity = '0';
+          setTimeout(() => { if(hint) hint.style.display = 'none'; }, 500);
+        }
+      } else {
+        video.muted = true;
+        isMuted = true;
+        updateButtonUI();
+        if (window.navigator && window.navigator.vibrate) {
+          window.navigator.vibrate(10);
+        }
+        soundBtn.style.transform = 'scale(0.97)';
+        setTimeout(() => { if(soundBtn) soundBtn.style.transform = ''; }, 120);
+      }
+    }
+    
+    // обновление прогресса
+    function updateProgress() {
+      if (!video || video.duration === Infinity || isNaN(video.duration) || video.duration === 0) {
+        if (progressFill) progressFill.style.width = '0%';
+        return;
+      }
+      const percent = (video.currentTime / video.duration) * 100;
+      if (progressFill) progressFill.style.width = percent + '%';
+    }
+    
+    // запуск трекинга прогресса
+    function startProgressTracking() {
+      if (progressInterval) clearInterval(progressInterval);
+      progressInterval = setInterval(() => {
+        if (video && video.readyState >= 1) updateProgress();
+      }, 120);
+    }
+    
+    // скрытие лоадера
+    function hideLoader() {
+      if (loader) {
+        loader.style.opacity = '0';
+        setTimeout(() => {
+          if (loader) loader.style.display = 'none';
+        }, 400);
+      }
+      if (video) video.classList.add('loaded');
+    }
+    
+    // автоскрытие подсказки через 4 секунды
+    let hintTimeout = setTimeout(() => {
+      if (hint && hint.style.opacity !== '0') {
+        hint.style.opacity = '0';
+        setTimeout(() => { if(hint) hint.style.display = 'none'; }, 500);
+      }
+    }, 4000);
+    
+    // === события видео ===
+    if (video) {
+      video.addEventListener('loadedmetadata', () => {
+        startProgressTracking();
+        if (video.readyState >= 2) hideLoader();
+        updateProgress();
+      });
+      
+      video.addEventListener('canplay', () => hideLoader());
+      video.addEventListener('playing', () => hideLoader());
+      video.addEventListener('timeupdate', updateProgress);
+      video.addEventListener('ended', () => { updateProgress(); });
+      
+      // если видео уже загружено
+      if (video.readyState >= 2) {
+        hideLoader();
+        startProgressTracking();
+      }
+      
+      // блокируем контекстное меню
+      video.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+    
+    // обработчик кнопки звука
+    if (soundBtn) {
+      soundBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        toggleSound();
+      });
+    }
+    
+    // === МОБИЛЬНЫЙ АВТОПЛЕЙ (критично для iOS) ===
+    // iOS требует взаимодействия пользователя, но muted autoplay работает
+    // дополнительно форсируем воспроизведение при первом касании
+    const startVideo = () => {
+      if (video && video.paused) {
+        video.play().catch(e => console.log('play resumed', e));
+      }
+      // удаляем после первого взаимодействия
+      document.removeEventListener('touchstart', startVideo);
+      document.removeEventListener('click', startVideo);
+    };
+    
+    document.addEventListener('touchstart', startVideo, { once: true });
+    document.addEventListener('click', startVideo, { once: true });
+    
+    // гарантия запуска через небольшую задержку (для десктопов)
+    setTimeout(() => {
+      if (video && video.paused) {
+        video.play().catch(() => {});
+      }
+      if (loader && loader.style.display !== 'none') hideLoader();
+    }, 1000);
+    
+    // обновляем UI
+    updateButtonUI();
+    
+    // предотвращаем случайный зум на мобильных (двойной тап)
+    document.addEventListener('touchstart', (e) => {
+      if (e.touches.length > 1) e.preventDefault();
+    }, { passive: false });
+    
+    // адаптация при изменении ориентации
+    window.addEventListener('resize', () => {
+      if (video) updateProgress();
+    });
+    
+    // чистим интервал при выгрузке
+    window.addEventListener('beforeunload', () => {
+      if (progressInterval) clearInterval(progressInterval);
+    });
+    
+    console.log('✅ Мобильная адаптация активна: 100dvh, сенсорные зоны, автоплей iOS');
+  })();
+</script>
 </body>
 </html>
